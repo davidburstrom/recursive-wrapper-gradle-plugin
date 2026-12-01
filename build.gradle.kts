@@ -122,7 +122,7 @@ gradlePlugin {
     }
 }
 
-val constantsGenerator by tasks.registering {
+val constantsGenerator = tasks.register("constantsGenerator") {
     val constantsDir = project.layout.buildDirectory.dir("generated/sources/constants/java")
     val outputFile =
         constantsDir.get().file("${packageName.replace(".", "/")}/Constants.java").asFile
