@@ -1,7 +1,9 @@
+import org.gradle.plugin.compatibility.compatibility
+
 plugins {
     id("com.diffplug.spotless") version "8.4.0"
     id("com.github.ben-manes.versions") version "0.53.0"
-    id("com.gradle.plugin-publish") version "2.1.1"
+    id("com.gradle.plugin-publish") version "2.2.1"
     id("io.github.davidburstrom.version-compatibility") version "0.5.0"
     id("net.ltgt.errorprone") version "5.1.0"
     id("org.gradle.signing")
@@ -119,6 +121,13 @@ gradlePlugin {
         displayName = "Recursive Wrapper Gradle Plugin"
         description = "Updates the Gradle wrapper for all included projects in a single invocation."
         tags = listOf("wrapper", "update", "composite", "recursive", "included", "project")
+
+        compatibility {
+            features {
+                configurationCache = true
+                isolatedProjects = true
+            }
+        }
     }
 }
 
