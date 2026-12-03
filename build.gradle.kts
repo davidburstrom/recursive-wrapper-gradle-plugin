@@ -39,6 +39,7 @@ dependencies {
         testImplementation("com.google.guava:guava:33.7.2-android") {
             because("CVE-2026-102554")
         }
+        errorprone("com.google.guava:guava:33.7.2-jre")
     }
 }
 
