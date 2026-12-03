@@ -35,6 +35,11 @@ dependencies {
     testImplementation("com.vdurmont:semver4j:3.1.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
     errorprone("com.google.errorprone:error_prone_core:$errorProneVersion")
+    constraints {
+        testImplementation("com.google.guava:guava:33.7.2-android") {
+            because("CVE-2026-102554")
+        }
+    }
 }
 
 configure<JavaPluginExtension> {
