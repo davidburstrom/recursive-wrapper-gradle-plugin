@@ -58,156 +58,149 @@ public class RecursiveWrapperPlugin implements Plugin<Project> {
      */
     List<TaskProvider<Exec>> includedBuildWrapperExecs =
         gradle.getIncludedBuilds().stream()
-            .map(
-                includedBuild -> {
-                  TaskProvider<WrapperBootstrapTask> bootstrapWrapper =
-                      tasks.register(
-                          "bootstrapWrapper" + includedBuild.getName(),
-                          WrapperBootstrapTask.class,
-                          task -> {
-                            task.rootProjectDir = project.getProjectDir();
-                            task.includedBuildDir = includedBuild.getProjectDir();
-                          });
-
-                  return tasks.register(
-                      "wrapper" + includedBuild.getName(),
-                      Exec.class,
+            .map(includedBuild -> {
+              TaskProvider<WrapperBootstrapTask> bootstrapWrapper =
+                  tasks.register(
+                      "bootstrapWrapper" + includedBuild.getName(),
+                      WrapperBootstrapTask.class,
                       task -> {
-                        task.setWorkingDir(includedBuild.getProjectDir());
-                        task.dependsOn(bootstrapWrapper);
+                        task.rootProjectDir = project.getProjectDir();
+                        task.includedBuildDir = includedBuild.getProjectDir();
                       });
-                })
+
+              return tasks.register(
+                  "wrapper" + includedBuild.getName(),
+                  Exec.class,
+                  task -> {
+                    task.setWorkingDir(includedBuild.getProjectDir());
+                    task.dependsOn(bootstrapWrapper);
+                  });
+            })
             .collect(Collectors.toList());
 
     tasks
         .named("wrapper")
-        .configure(
-            wrapper -> {
-              wrapper.dependsOn(includedBuildWrapperExecs);
-            });
+        .configure(wrapper -> {
+          wrapper.dependsOn(includedBuildWrapperExecs);
+        });
 
     gradle
         .getTaskGraph()
-        .whenReady(
-            taskExecutionGraph -> {
-              /*
-               * If the wrapper task was not part of the requested build, there is
-               * no need to do anything else.
-               */
-              if (!taskExecutionGraph.hasTask(":wrapper")) {
-                return;
-              }
+        .whenReady(taskExecutionGraph -> {
+          /*
+           * If the wrapper task was not part of the requested build, there is
+           * no need to do anything else.
+           */
+          if (!taskExecutionGraph.hasTask(":wrapper")) {
+            return;
+          }
 
-              List<String> commandLine = new ArrayList<>();
+          List<String> commandLine = new ArrayList<>();
 
-              if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
-                commandLine.add(".\\gradlew.bat");
-              } else {
-                commandLine.add("./gradlew");
-              }
+          if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
+            commandLine.add(".\\gradlew.bat");
+          } else {
+            commandLine.add("./gradlew");
+          }
 
-              commandLine.add(":wrapper");
+          commandLine.add(":wrapper");
 
-              /*
-               * Let's steal properties from the configured wrapper task.
-               * This makes it possible to parameterize the root wrapper task invocation
-               * and have the values propagate into the included projects.
-               */
-              Wrapper wrapper = tasks.named("wrapper", Wrapper.class).get();
+          /*
+           * Let's steal properties from the configured wrapper task.
+           * This makes it possible to parameterize the root wrapper task invocation
+           * and have the values propagate into the included projects.
+           */
+          Wrapper wrapper = tasks.named("wrapper", Wrapper.class).get();
 
-              String distributionUrl = wrapper.getDistributionUrl();
-              if (distributionUrl != null) {
-                commandLine.add("--gradle-distribution-url=" + distributionUrl);
-              } else {
-                commandLine.add("--gradle-version=" + wrapper.getGradleVersion());
-                commandLine.add("--distribution-type=" + wrapper.getDistributionType());
-              }
+          String distributionUrl = wrapper.getDistributionUrl();
+          if (distributionUrl != null) {
+            commandLine.add("--gradle-distribution-url=" + distributionUrl);
+          } else {
+            commandLine.add("--gradle-version=" + wrapper.getGradleVersion());
+            commandLine.add("--distribution-type=" + wrapper.getDistributionType());
+          }
 
-              String distributionSha256Sum = wrapper.getDistributionSha256Sum();
-              if (distributionSha256Sum != null) {
-                commandLine.add("--gradle-distribution-sha256-sum=" + distributionSha256Sum);
-              }
+          String distributionSha256Sum = wrapper.getDistributionSha256Sum();
+          if (distributionSha256Sum != null) {
+            commandLine.add("--gradle-distribution-sha256-sum=" + distributionSha256Sum);
+          }
 
-              try {
-                Property<Integer> networkTimeout = wrapper.getNetworkTimeout();
-                if (networkTimeout.isPresent()) {
-                  commandLine.add("--network-timeout=" + networkTimeout.get());
-                }
-              } catch (NoSuchMethodError ignore) {
-                // This property was added in Gradle 7.6
-              }
+          try {
+            Property<Integer> networkTimeout = wrapper.getNetworkTimeout();
+            if (networkTimeout.isPresent()) {
+              commandLine.add("--network-timeout=" + networkTimeout.get());
+            }
+          } catch (NoSuchMethodError ignore) {
+            // This property was added in Gradle 7.6
+          }
 
-              commandLine.add("--no-daemon");
+          commandLine.add("--no-daemon");
 
-              /*
-               * Write the init script that injects the plugin automatically into
-               * the included builds.
-               */
-              try {
-                Path initScriptFile =
-                    Files.createTempFile("init-recursive-wrapper-", ".gradle.kts");
+          /*
+           * Write the init script that injects the plugin automatically into
+           * the included builds.
+           */
+          try {
+            Path initScriptFile = Files.createTempFile("init-recursive-wrapper-", ".gradle.kts");
 
-                Runtime.getRuntime()
-                    .addShutdownHook(
-                        new Thread(
-                            () -> {
-                              try {
-                                Files.delete(initScriptFile);
-                              } catch (IOException ignore) {
-                                // Not much else we can do at shutdown.
-                              }
-                            }));
+            Runtime.getRuntime()
+                .addShutdownHook(
+                    new Thread(() -> {
+                      try {
+                        Files.delete(initScriptFile);
+                      } catch (IOException ignore) {
+                        // Not much else we can do at shutdown.
+                      }
+                    }));
 
-                String initScript = formatInitScript();
-                Files.write(initScriptFile, initScript.getBytes(StandardCharsets.UTF_8));
+            String initScript = formatInitScript();
+            Files.write(initScriptFile, initScript.getBytes(StandardCharsets.UTF_8));
 
-                commandLine.add("--init-script");
-                commandLine.add(initScriptFile.toString());
-              } catch (IOException e) {
-                throw new RuntimeException("Unable to write the init script", e);
-              }
+            commandLine.add("--init-script");
+            commandLine.add(initScriptFile.toString());
+          } catch (IOException e) {
+            throw new RuntimeException("Unable to write the init script", e);
+          }
 
-              try {
-                String dependencyVerificationMode;
-                switch (gradle.getStartParameter().getDependencyVerificationMode()) {
-                  case STRICT:
-                    dependencyVerificationMode = "strict";
-                    break;
-                  case LENIENT:
-                    dependencyVerificationMode = "lenient";
-                    break;
-                  case OFF:
-                    dependencyVerificationMode = "off";
-                    break;
-                  default:
-                    throw new AssertionError();
-                }
-                commandLine.add("--dependency-verification=" + dependencyVerificationMode);
-              } catch (NoClassDefFoundError ignore) {
-                // This functionality was added in Gradle 6.2
-              }
+          try {
+            String dependencyVerificationMode;
+            switch (gradle.getStartParameter().getDependencyVerificationMode()) {
+              case STRICT:
+                dependencyVerificationMode = "strict";
+                break;
+              case LENIENT:
+                dependencyVerificationMode = "lenient";
+                break;
+              case OFF:
+                dependencyVerificationMode = "off";
+                break;
+              default:
+                throw new AssertionError();
+            }
+            commandLine.add("--dependency-verification=" + dependencyVerificationMode);
+          } catch (NoClassDefFoundError ignore) {
+            // This functionality was added in Gradle 6.2
+          }
 
-              /* As a convenience, any spawned builds will inherit the stacktrace setting. */
-              if (gradle.getStartParameter().getShowStacktrace() == ShowStacktrace.ALWAYS) {
-                commandLine.add("--stacktrace");
-              }
+          /* As a convenience, any spawned builds will inherit the stacktrace setting. */
+          if (gradle.getStartParameter().getShowStacktrace() == ShowStacktrace.ALWAYS) {
+            commandLine.add("--stacktrace");
+          }
 
-              /*
-               * Any spawned builds will have to know if tests are being run, in
-               * order to support recursive wrapper updates.
-               */
-              if (System.getProperty(TESTING_PROPERTY) != null) {
-                commandLine.add(TESTING_PROPERTY_ARG);
-              }
+          /*
+           * Any spawned builds will have to know if tests are being run, in
+           * order to support recursive wrapper updates.
+           */
+          if (System.getProperty(TESTING_PROPERTY) != null) {
+            commandLine.add(TESTING_PROPERTY_ARG);
+          }
 
-              includedBuildWrapperExecs.forEach(
-                  includedBuildWrapper ->
-                      includedBuildWrapper.configure(
-                          gradleBuild -> {
-                            gradleBuild.setCommandLine(commandLine);
-                            gradleBuild.environment("JAVA_HOME", System.getProperty("java.home"));
-                          }));
-            });
+          includedBuildWrapperExecs.forEach(includedBuildWrapper ->
+              includedBuildWrapper.configure(gradleBuild -> {
+                gradleBuild.setCommandLine(commandLine);
+                gradleBuild.environment("JAVA_HOME", System.getProperty("java.home"));
+              }));
+        });
   }
 
   @Nonnull
