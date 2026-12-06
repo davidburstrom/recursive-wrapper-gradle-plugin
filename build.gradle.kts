@@ -2,7 +2,7 @@ import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     id("com.diffplug.spotless") version "8.12.0"
-    id("com.github.ben-manes.versions") version "0.67.0"
+    id("io.github.ben-manes.versions") version "0.67.0"
     id("com.gradle.plugin-publish") version "2.2.1"
     id("io.github.davidburstrom.version-compatibility") version "0.5.0"
     id("net.ltgt.errorprone") version "5.2.0"
